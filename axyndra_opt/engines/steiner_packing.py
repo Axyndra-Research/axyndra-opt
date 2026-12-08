@@ -487,23 +487,8 @@ extern "C" __global__ void dw_solve_net_block_kernel(
 
 
 def _load_cuda_and_nvrtc():
-    cuda = ctypes.WinDLL("nvcuda.dll")
-    nvrtc_paths = [
-        r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.2\bin\x64\nvrtc64_130_0.dll",
-        r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.1\bin\x64\nvrtc64_130_0.dll",
-        r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin\nvrtc64_120_0.dll",
-        "nvrtc64_130_0.dll",
-        "nvrtc64_120_0.dll",
-    ]
-    nvrtc = None
-    for p in nvrtc_paths:
-        try:
-            nvrtc = ctypes.CDLL(p)
-            break
-        except OSError:
-            continue
-    if nvrtc is None:
-        raise RuntimeError("Could not load NVRTC DLL")
+    from ._cuda_loader import load_cuda_and_nvrtc
+    cuda, nvrtc = load_cuda_and_nvrtc()
 
     nvrtc.nvrtcCreateProgram.argtypes = [
         ctypes.POINTER(ctypes.c_void_p), ctypes.c_char_p, ctypes.c_char_p,

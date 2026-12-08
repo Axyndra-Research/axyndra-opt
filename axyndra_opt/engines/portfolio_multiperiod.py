@@ -1807,37 +1807,8 @@ extern "C" __global__ void portfolio_triplet_polish_kernel(
 # =============================================================================
 
 def _load_cuda_and_nvrtc() -> tuple[ctypes.CDLL, ctypes.CDLL]:
-    if sys.platform == "win32":
-        cu = ctypes.CDLL("nvcuda.dll")
-        for p in (
-            r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.2\bin\x64\nvrtc64_130_0.dll",
-            r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.0\bin\x64\nvrtc64_130_0.dll",
-            r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8\bin\nvrtc64_120_0.dll",
-        ):
-            if Path(p).exists():
-                return cu, ctypes.CDLL(p)
-        torch_lib = Path(torch.__file__).resolve().parent / "lib"
-        nvrtc_candidates = sorted(torch_lib.glob("nvrtc64_*.dll"))
-        if not nvrtc_candidates:
-            raise RuntimeError(f"Could not find nvrtc64_*.dll in {torch_lib}")
-        return cu, ctypes.CDLL(str(nvrtc_candidates[0]))
-
-    cu = ctypes.CDLL("libcuda.so.1")
-    nvrtc = None
-    for pat in (
-        Path("/usr/local/cuda/lib64"),
-        Path("/usr/lib/x86_64-linux-gnu"),
-        Path(torch.__file__).resolve().parent / "lib",
-        Path(torch.__file__).resolve().parent.parent / "nvidia" / "cuda_nvrtc" / "lib",
-    ):
-        if pat.exists():
-            hits = sorted(pat.glob("libnvrtc.so*"))
-            if hits:
-                nvrtc = ctypes.CDLL(str(hits[0]))
-                break
-    if nvrtc is None:
-        nvrtc = ctypes.CDLL("libnvrtc.so")
-    return cu, nvrtc
+    from ._cuda_loader import load_cuda_and_nvrtc
+    return load_cuda_and_nvrtc()
 
 
 class GpuPortfolioKernels:

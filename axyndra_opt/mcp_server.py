@@ -33,7 +33,7 @@ from .api import (
 
 SERVER_INFO = {
     "name": "axyndra-opt-mcp",
-    "version": "0.1.0",
+    "version": "0.1.1",
 }
 
 PROTOCOL_VERSION = "2024-11-05"

@@ -590,15 +590,8 @@ class GpuNetworkPDKernels:
         torch.cuda.set_device(device)
         _ = torch.zeros(1, device=device)
 
-        nvrtc_dll = None
-        for p in _NVRTC_PATHS:
-            if Path(p).exists():
-                nvrtc_dll = ctypes.CDLL(p)
-                break
-        if nvrtc_dll is None:
-            raise RuntimeError("nvrtc64_130_0.dll not found")
-        self._nvrtc = nvrtc_dll
-        self._cuda = ctypes.CDLL("nvcuda.dll")
+        from ._cuda_loader import load_cuda_and_nvrtc
+        self._cuda, self._nvrtc = load_cuda_and_nvrtc()
 
         self._nvrtc.nvrtcCreateProgram.argtypes = [
             ctypes.POINTER(ctypes.c_void_p), ctypes.c_char_p, ctypes.c_char_p,

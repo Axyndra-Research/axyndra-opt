@@ -472,42 +472,8 @@ class NativeCudaKernels:
         # Ensure CUDA primary context is active via PyTorch
         _ = torch.zeros(1, device=device)
 
-        import os
-        import sys
-        nvrtc_dll = None
-        if sys.platform == "win32":
-            for p in _NVRTC_PATHS:
-                if Path(p).exists():
-                    nvrtc_dll = ctypes.CDLL(p)
-                    break
-            if nvrtc_dll is None:
-                raise RuntimeError("nvrtc64_130_0.dll not found in CUDA 13.2 toolkit")
-            self._cuda = ctypes.CDLL("nvcuda.dll")
-        else:
-            linux_candidates = [
-                "libnvrtc.so.13",
-                "libnvrtc.so.12",
-                "libnvrtc.so",
-                "/usr/local/cuda/lib64/libnvrtc.so",
-                "/usr/local/cuda-13.0/lib64/libnvrtc.so",
-                "/usr/local/cuda-13.0/targets/sbsa-linux/lib/libnvrtc.so.13",
-            ]
-            # Also check bundled torch/nvidia site-packages nvrtc
-            t_dir = Path(torch.__file__).resolve().parent
-            for cand_glob in (t_dir / "lib").glob("libnvrtc*.so*"):
-                linux_candidates.insert(0, str(cand_glob))
-            for cand_glob in (t_dir.parent / "nvidia").rglob("libnvrtc*.so*"):
-                linux_candidates.insert(0, str(cand_glob))
-            for name in linux_candidates:
-                try:
-                    nvrtc_dll = ctypes.CDLL(name)
-                    break
-                except OSError:
-                    continue
-            if nvrtc_dll is None:
-                raise RuntimeError("libnvrtc.so not found on Linux")
-            self._cuda = ctypes.CDLL("libcuda.so.1")
-        self._nvrtc = nvrtc_dll
+        from .._cuda_loader import load_cuda_and_nvrtc
+        self._cuda, self._nvrtc = load_cuda_and_nvrtc()
 
         # Compile CUDA C++ source -> PTX for active GPU SM architecture
         maj, minor = torch.cuda.get_device_capability(device)
