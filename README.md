@@ -104,3 +104,4 @@ Exposed tools: `detect_structure`, `solve_low_rank_qp`, `solve_ising_qubo`, `sol
 - **All Manuscripts & PDFs:** https://github.com/Axyndra-Research/axyndra-papers
 - **ZIB-QOBLIB Submissions:** `08-network` ([PR #109](https://github.com/ZIB-AOPT/QOBLIB/pull/109)), `06-portfolio` ([PR #110](https://github.com/ZIB-AOPT/QOBLIB/pull/110)), `04-steiner` ([PR #111](https://github.com/ZIB-AOPT/QOBLIB/pull/111))
 - **Proof + Tools Hub:** https://axyndra-research.org/q-genesis/
+- **X (Twitter):** https://x.com/axyndraresearch (`@axyndraresearch`)
