@@ -30,18 +30,13 @@ Zero C++ build toolchain required: CUDA kernels compile at runtime via NVRTC, pa
 ## Quickstart & 25-Second Reproducibility Benchmark
 
 ```bash
-git clone https://github.com/Axyndra-Research/axyndra-opt.git
-cd axyndra-opt
-pip install -e .
+pip install axyndra-opt
 
-# 1. Inspect hardware + NVRTC runtime
+# 1. Inspect hardware + NVRTC runtime (Linux x86_64/aarch64 & Windows)
 axyndra-opt info
 
-# 2. Run 5-regime GPU+Exact verification benchmark (~23.35s on RTX 4090)
+# 2. Run 5-regime GPU+Exact verification benchmark (7.51s Linux RTX 3090 / 16.47s Win RTX 4090)
 axyndra-opt bench
-
-# 3. Run full unit + subprocess MCP integration test suite (8/8 PASS)
-python -m unittest discover -s tests -v
 ```
 
 Verified `axyndra-opt bench` output on a single NVIDIA RTX 4090 (`23.35 s` total):
@@ -89,8 +84,7 @@ Zero extra MCP dependencies (pure stdlib JSON-RPC 2.0 over `stdio`). Point Antig
 {
   "mcpServers": {
     "axyndra-opt": {
-      "command": "python",
-      "args": ["mcp_server.py"]
+      "command": "axyndra-opt-mcp"
     }
   }
 }
