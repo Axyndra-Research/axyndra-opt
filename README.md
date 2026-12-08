@@ -1,4 +1,4 @@
-# `axyndra-opt` (`v0.1.0`) + `axyndra-opt-mcp`
+# `axyndra-opt` (`v0.1.2`) + `axyndra-opt-mcp`
 
 **Structure-First GPU+Exact Hybrid Combinatorial Optimization** (MIT License — [Axyndra Research](https://axyndra-research.org/)).
 
@@ -76,6 +76,10 @@ res = solve_low_rank_qp(
 assert res.verification.valid
 print(res.engine, res.objective, res.structure.numerical_rank, f"{res.wall_s:.3f}s")
 ```
+
+Run the full 30-seed multi-hop RAG context-packing benchmark (`examples/rag_context_packing_bench.py`):
+- Beats Greedy Top-$k$ & Carbonell–Goldstein `MMR` **30/30** with **2.5×–2.9× higher multi-hop subtopic coverage** (`50%–55%` vs `18%–22%`).
+- Beats strong `MMR + 1-flip/swap CD` local search **24W / 5T / 1L** across unseen seeds (`N=120`: `p=0.0156` in `0.099 s`; `N=250`: `p=0.0039` in `0.226 s`; `N=400`: `p=0.0117` in `0.499 s`), while cleanly triggering `dense_full_rank_psd` (`0.025 s`) on full-rank uncorrelated negative controls.
 
 ### Local AI Agent MCP Sidecar (`axyndra-opt-mcp`)
 

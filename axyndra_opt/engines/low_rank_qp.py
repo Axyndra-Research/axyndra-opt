@@ -251,10 +251,14 @@ def _solve_spectral_factor_lp(
 
     # 3. Factor absolute exposures: F_k (x_pos - x_neg) - y_k <= 0 and -F_k (x_pos - x_neg) - y_k <= 0
     max_y = np.zeros(r, dtype=np.float64)
-    scale_x = float(budget) if budget is not None else float(np.sum(np.maximum(np.abs(lb), np.abs(ub))))
+    if budget is not None:
+        w_med = float(np.median(weights)) if weights is not None else 1.0
+        scale_x = float(budget) / max(w_med, 1e-6)
+    else:
+        scale_x = float(np.sum(np.maximum(np.abs(lb), np.abs(ub))))
     for k in range(r):
         fk = F[k]
-        max_y[k] = max(1e-3, float(np.max(np.abs(fk))) * min(scale_x, float(N)) * 0.35)
+        max_y[k] = max(1e-3, float(np.max(np.abs(fk))) * min(scale_x, float(N)) * 0.65)
         nz = np.flatnonzero(np.abs(fk) > 1e-12)
         for sign in (1.0, -1.0):
             for i in nz:
@@ -267,8 +271,8 @@ def _solve_spectral_factor_lp(
             rhs_u.append(0.0)
             rcnt += 1
 
-        # Tangent envelope for t_k >= y_k^2: 2*a*y_k - t_k <= a^2
-        knots = np.geomspace(max_y[k] * 0.02, max_y[k], n_knots)
+        # Tangent envelope for t_k >= y_k^2: 2*a*y_k - t_k <= a^2 (dense knots across active exposure)
+        knots = np.geomspace(max_y[k] * 0.015, max_y[k], max(n_knots, 12))
         for a in knots:
             rows.extend([rcnt, rcnt])
             cols.extend([2 * N + k, 2 * N + r + k])
@@ -345,9 +349,66 @@ def _gpu_batch_polish_qp(
         X_t[b_idx, i_idx] += d_val
         G_t[b_idx] += d_val.to(torch.float64)[:, None] * Q_t[i_idx]
 
-    # Exact batch objective evaluation on GPU
+    # Batched GPU exact 1-for-1 swap polish across top-K candidates when budget/sum constraints are tight
     Xf = X_t.to(torch.float64)
     E_t = 0.5 * (Xf * (Xf @ Q_t)).sum(dim=1) + (Xf @ c_t)
+    K_swap = min(B, 48)
+    if (budget is not None or min_sum is not None or max_sum is not None) and N <= 768:
+        top_idx = torch.topk(E_t, k=K_swap, largest=False).indices
+        Xs = X_t[top_idx].clone()
+        Gs = G_t[top_idx].clone()
+        for _ in range(30):
+            cur_b = (Xs.abs().to(torch.float64) * w_t[None, :]).sum(dim=1)  # [K]
+            # Evaluate all (i decrease/flip-off, j increase/flip-on) swaps simultaneously: [K, N, N]
+            # Restrict to (-1, +1) swaps: de(i,j) = (-G_i + 0.5*D_i) + (G_j + 0.5*D_j) - Q_ij
+            can_dec = (Xs - 1) >= lb_t[None, :]
+            can_inc = (Xs + 1) <= ub_t[None, :]
+            de_dec = -Gs + 0.5 * diag_t[None, :]          # [K, N]
+            de_inc = Gs + 0.5 * diag_t[None, :]           # [K, N]
+            tot_de = de_dec[:, :, None] + de_inc[:, None, :] - Q_t[None, :, :]  # [K, N, N]
+            feas = can_dec[:, :, None] & can_inc[:, None, :]
+            eye = torch.eye(N, dtype=torch.bool, device=device)
+            feas &= ~eye[None, :, :]
+            if budget is not None:
+                db_dec = ((Xs - 1).abs() - Xs.abs()).to(torch.float64) * w_t[None, :]
+                db_inc = ((Xs + 1).abs() - Xs.abs()).to(torch.float64) * w_t[None, :]
+                nb = cur_b[:, None, None] + db_dec[:, :, None] + db_inc[:, None, :]
+                feas &= (nb <= float(budget) + 1e-9)
+            tot_de = torch.where(feas, tot_de, torch.full_like(tot_de, 1e30))
+            flat_min, flat_arg = tot_de.view(K_swap, -1).min(dim=1)
+            imp = flat_min < -1e-10
+            if not bool(imp.any().item()):
+                break
+            k_idx = torch.nonzero(imp, as_tuple=False).squeeze(1)
+            ij = flat_arg[k_idx]
+            i_idx = ij // N
+            j_idx = ij % N
+            Xs[k_idx, i_idx] -= 1
+            Xs[k_idx, j_idx] += 1
+            Gs[k_idx] += Q_t[j_idx] - Q_t[i_idx]
+            # Also follow with 1-flip fill in case swap freed token slack!
+            for _ in range(4):
+                cb2 = (Xs.abs().to(torch.float64) * w_t[None, :]).sum(dim=1, keepdim=True)
+                cs2 = Xs.sum(dim=1, keepdim=True).to(torch.float64)
+                nx = Xs + 1
+                f2 = (nx <= ub_t[None, :])
+                if budget is not None:
+                    f2 &= (cb2 + (nx.abs() - Xs.abs()).to(torch.float64) * w_t[None, :] <= float(budget) + 1e-9)
+                if max_sum is not None:
+                    f2 &= ((cs2 + 1) <= float(max_sum) + 1e-9)
+                de2 = torch.where(f2, Gs + 0.5 * diag_t[None, :], torch.full_like(Gs, 1e30))
+                m2, a2 = de2.min(dim=1)
+                imp2 = m2 < -1e-10
+                if not bool(imp2.any().item()):
+                    break
+                k2 = torch.nonzero(imp2, as_tuple=False).squeeze(1)
+                i2 = a2[k2]
+                Xs[k2, i2] += 1
+                Gs[k2] += Q_t[i2]
+        X_t[top_idx] = Xs
+        Xf = X_t.to(torch.float64)
+        E_t = 0.5 * (Xf * (Xf @ Q_t)).sum(dim=1) + (Xf @ c_t)
+
     torch.cuda.synchronize(device)
     gpu_s = time.perf_counter() - tg0
 

@@ -1,4 +1,4 @@
-"""`axyndra-opt` (`v0.1.1`) — Structure-First GPU+Exact Hybrid Combinatorial Optimization.
+"""`axyndra-opt` (`v0.1.2`) — Structure-First GPU+Exact Hybrid Combinatorial Optimization.
 
 MIT License. Zero C++ build toolchain required (runtime NVRTC CUDA JIT + HiGHS/CP-SAT + exact verification).
 """
@@ -14,7 +14,7 @@ from .api import (
 )
 from .types import SolveResult, StructureProfile, VerificationReport
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 __all__ = [
     "__version__",
