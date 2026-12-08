@@ -97,7 +97,10 @@ Exposed tools: `detect_structure`, `solve_low_rank_qp`, `solve_ising_qubo`, `sol
 ---
 
 ## Publications & Links
-- **Paper #1 (Zenodo Preprint):** https://doi.org/10.5281/zenodo.24962918 (Code Archive: https://doi.org/10.5281/zenodo.24957788)
+- **Paper #3 (QOBLIB Triple Crown & `axyndra-opt` — Zenodo Preprint):** https://doi.org/10.5281/zenodo.24985386
+- **Paper #2 (Phase Diagrams, `CorrTunnel-RG`, & `Q-Neural` Negative — Zenodo Preprint):** https://doi.org/10.5281/zenodo.24985384
+- **Paper #1 (`4L-RG` up to 4.19M Spins — Zenodo Preprint):** https://doi.org/10.5281/zenodo.24962918 (Code Archive: https://doi.org/10.5281/zenodo.24957788)
 - **Ising RG Standalone Repo:** https://github.com/Axyndra-Research/axyndra-rg-ising (`v0.2.0`)
+- **All Manuscripts & PDFs:** https://github.com/Axyndra-Research/axyndra-papers
 - **ZIB-QOBLIB Submissions:** `08-network` ([PR #109](https://github.com/ZIB-AOPT/QOBLIB/pull/109)), `06-portfolio` ([PR #110](https://github.com/ZIB-AOPT/QOBLIB/pull/110)), `04-steiner` ([PR #111](https://github.com/ZIB-AOPT/QOBLIB/pull/111))
 - **Proof + Tools Hub:** https://axyndra-research.org/q-genesis/
