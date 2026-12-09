@@ -34,7 +34,7 @@ from .rag import pack_rag_context
 
 SERVER_INFO = {
     "name": "axyndra-opt-mcp",
-    "version": "0.3.0",
+    "version": "0.3.1",
 }
 
 PROTOCOL_VERSION = "2024-11-05"

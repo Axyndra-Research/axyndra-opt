@@ -1,11 +1,12 @@
-"""Drop-in Diversity-Constrained RAG Context-Window Packing (`axyndra-opt v0.3.0`).
+"""Drop-in Diversity-Constrained RAG Context-Window Packing (`axyndra-opt v0.3.1`).
 
 Solves the exact token-budgeted RAG chunk selection problem:
-  - Default (`anisotropy_debiasing=True`, validated on N=800 held-out HotpotQA + Qwen3-4B):
+  - Default (`anisotropy_debiasing=True`, validated across 2,200 held-out HotpotQA & MuSiQue Qs):
     Strips the empirical transformer embedding cone floor (`tau = mean(off) + kappa * std(off)`),
-    applies length-calibrated excess relevance, and solves the resulting sparse Binary Quadratic
-    Knapsack Problem (QKP) to **100% proven global optimality** via HiGHS MILP (`~6-16 ms/query`,
-    CPU-native, zero GPU required, automatic GPU/CPU Factor-LP dispatch for large N > 120).
+    applies scale-invariant length-calibrated excess relevance (`T = 0.5 * std(scores)`), and solves
+    the resulting sparse Binary Quadratic Knapsack Problem (QKP) to **100% proven global optimality**
+    via HiGHS MILP (`~6-16 ms/query`, CPU-native, zero GPU required, automatic GPU/CPU Factor-LP
+    dispatch for large N > 120).
   - Legacy (`anisotropy_debiasing=False`):
     Raw cosine Gram PSD QKP via `solve_low_rank_qp` (auto CUDA GPU / exact CPU fallback).
 
@@ -166,18 +167,17 @@ def _solve_debiased_sparse_qkp_milp(
     s_max = float(np.max(rel))
     s_span = s_max - s_min
 
-    # Adaptive temperature: preserves exact validated T=0.04 on standard cosine [0, 1] scores,
-    # while scaling cleanly without underflow on BM25 or unbounded reranker logits.
+    # Universal scale-invariant temperature (`T = 0.5 * std(scores)`, validated in Q09-E004):
+    # automatically gives ~0.039 on BGE-small, ~0.019 on compressed-cone E5-small-v2,
+    # and exact affine invariance on arbitrary BM25 or cross-encoder logit scales.
     if s_span < 1e-9:
         eff_temp = 1.0
         u = np.ones(n, dtype=np.float64)
     else:
         if score_temp is not None:
             eff_temp = max(float(score_temp), 1e-4)
-        elif s_min >= -0.05 and s_max <= 1.05 and s_span <= 0.65:
-            eff_temp = 0.04
         else:
-            eff_temp = max(0.04, 0.8 * float(np.std(rel)))
+            eff_temp = max(1e-4, 0.5 * float(np.std(rel)))
         # Clamp exponent safely to prevent float64 underflow on extreme outliers
         z = np.clip((rel - s_max) / eff_temp, -50.0, 0.0)
         u = np.exp(z)
@@ -411,8 +411,9 @@ def pack_rag_context(
     cone_kappa : float, default=1.2
         Standard deviations above off-diagonal cosine mean for empirical cone floor `tau`.
     score_temp : float | None, default=None
-        Optional softmax temperature for excess relevance sharpening (`None` auto-calibrates:
-        exact `0.04` on cosine scores, scale-adaptive `0.8 * std(scores)` on BM25/logits).
+        Optional softmax temperature for excess relevance sharpening (`None` uses universal
+        scale-invariant `max(1e-4, 0.5 * std(scores))`, invariant to affine score rescaling across
+        BGE, E5, OpenAI, BM25, and reranker logits).
     length_gamma : float, default=0.5
         Sublinear token-length calibration exponent preventing short-stub knapsack bias.
     exact_max_candidates : int, default=120

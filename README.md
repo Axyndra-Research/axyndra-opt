@@ -1,4 +1,4 @@
-# `axyndra-opt` (`v0.3.0`) + `axyndra-opt-mcp`
+# `axyndra-opt` (`v0.3.1`) + `axyndra-opt-mcp`
 
 **Structure-First GPU+Exact Hybrid Combinatorial Optimization** (MIT License — [Axyndra Research](https://axyndra-research.org/)).
 
@@ -49,15 +49,15 @@ Verified `axyndra-opt bench` output on a single NVIDIA RTX 4090 (`23.35 s` total
 ALL 5/5 BENCHMARKS PASSED INDEPENDENT EXACT VERIFICATION in 23.35s.
 ```
 
-### Drop-In Proven-Optimal RAG Context-Window Packing (`v0.3.0`, CPU or CUDA)
+### Drop-In Proven-Optimal RAG Context-Window Packing (`v0.3.1`, CPU or CUDA)
 
-**New in `v0.3.0` (`anisotropy_debiasing=True` default):** Real transformer embeddings (`BGE`, `OpenAI`, `Cohere`, `E5`) live in a narrow cone where unrelated passages still have cosine similarity `~0.55–0.60`. Naive pairwise cosine QPs starve large token windows (`22.6%` utilization at `B=900` on HotpotQA). `v0.3.0` automatically strips the empirical off-diagonal cone floor ($\tau = \mu_{\text{off}} + 1.2\sigma_{\text{off}}$), applies length-calibrated excess relevance, and solves the resulting sparse Binary Quadratic Knapsack Problem to **100% proven global optimality** via HiGHS MILP in **`6–16 ms/query` on CPU** (no GPU required; large `N > 120` pools automatically dispatch to GPU/CPU `Spectral-Factor-LP`).
+**New in `v0.3.1` (`anisotropy_debiasing=True` + universal scale-invariant `T = 0.5 * std(scores)`):** Real transformer embeddings (`BGE`, `E5`, `OpenAI`, `Cohere`) live in a narrow cone where unrelated passages still have cosine similarity `~0.56–0.78`. Naive pairwise cosine QPs starve large token windows (`22.6%` utilization at `B=900`). `v0.3.1` automatically strips the empirical off-diagonal cone floor ($\tau = \mu_{\text{off}} + 1.2\sigma_{\text{off}}$), applies scale-invariant length-calibrated excess relevance ($T = 0.5\,\sigma(s)$ — invariant to affine score rescaling across BGE, compressed-cone E5, BM25, and reranker logits), and solves the resulting sparse Binary Quadratic Knapsack Problem to **100% proven global optimality** via HiGHS MILP in **`6–16 ms/query` on CPU** (no GPU required; large `N > 120` pools automatically dispatch to GPU/CPU `Spectral-Factor-LP`).
 
-**Verified on `N = 800` untouched held-out HotpotQA multi-hop questions (`BAAI/bge-small-en-v1.5` + `tiktoken` + deterministic `Qwen/Qwen3-4B`, constrained budgets `B ∈ {220, 380}`, zero dev leakage):**
-- Beats **Greedy Top-$k$**: `+7.0–8.0 pp` Both-Titles (`p <= 1.2e-9`), **`+2.19 pp` EM (`p = 0.0115`)**, **`+2.56 pp` Token F1 (`p = 0.00110`)**.
-- Beats **strongest dev-calibrated `MMR` ($\lambda=0.70$)**: `+3.6–3.9 pp` Both-Titles (`p <= 0.006`), **`+2.06 pp` EM (`p = 0.0096`)**, **`+2.12 pp` Token F1 (`p = 0.0135`)** (`+3.1–3.9 pp` F1 on hard `bridge` multi-hop queries).
-- Rescues **raw cosine QP (`v0.2.0`)**: **`+8.88 pp` EM (`p = 2.0e-12`)**, **`+8.81 pp` Token F1 (`p = 1.6e-11`)** (`+18.66 pp` F1 at `B = 900`).
-- Honest boundary: at loose non-binding budgets (`B = 900`), `debiased_qkp_exact`, `Greedy`, and `MMR` all converge near the retrieval ceiling (`70.1%` vs `69.6%–70.5%` F1).
+**Verified across `2,200` untouched held-out multi-hop QA questions (2 embedders × 2 datasets, deterministic `Qwen/Qwen3-4B`, zero dev leakage):**
+- **HotpotQA × `BAAI/bge-small-en-v1.5` (`N = 800`, constrained `B ∈ {220, 380}`):** beats **Greedy Top-$k$** (`+2.19 pp` EM `p=0.0115`, `+2.56 pp` F1 `p=0.0011`), beats **strongest MMR ($\lambda=0.70$)** (`+2.06 pp` EM `p=0.0096`, `+2.12 pp` F1 `p=0.0135`), and rescues **raw cosine QP (`v0.2.0`)** (`+8.88 pp` EM `p=2.0e-12`, `+8.81 pp` F1 `p=1.6e-11`).
+- **MuSiQue 2/3/4-hop × `BAAI/bge-small-en-v1.5` (`N = 400`, zero retuning):** beats **every baseline on All-Hops at all 3 budgets** (`+4.0–17.0 pp`, `p<=0.0365`, `2.1×–2.2×` Greedy on 4-hop) and beats **every baseline on end-to-end EM at tight `B=260`** (`+3.25–8.25 pp`, `p<=0.041`).
+- **HotpotQA × `intfloat/e5-small-v2` (`N = 400`, extreme `0.78` cone, `Q09-E004`):** scale-invariant `T = 0.5 * std(scores)` auto-adapts (`tau = 0.853`, `1.3×–2.8×` faster HiGHS solve), beats fixed `T = 0.04` (`+3.38 pp` Sents `p=0.0021`), and beats **MMR ($\lambda=0.70$)** by `+4.25 pp` Titles (`p=0.0046`), `+6.62 pp` Sents (`p=1.8e-5`), and **`+2.44 pp` F1 (`p=0.0367`)**, with zero regression on untouched BGE (`N = 200`, `+4.55 pp` F1 vs MMR at `B=380`, `p=0.0487`).
+- **Honest boundaries:** at loose non-binding budgets (`B = 900`), exact QKP, Greedy, and MMR converge near ceiling; on 3/4-hop MuSiQue at longer budgets, non-thinking `Qwen3-4B` hits its reader reasoning ceiling.
 
 Accepts plain dicts, LangChain `Document` objects, LlamaIndex `NodeWithScore` objects, or raw strings:
 

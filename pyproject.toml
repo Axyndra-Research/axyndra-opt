@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "axyndra-opt"
-version = "0.3.0"
+version = "0.3.1"
 description = "Structure-first GPU+Exact hybrid combinatorial optimization + anisotropy-debiased proven-optimal RAG context packing (NVRTC CUDA + HiGHS + exact verification + local MCP server)"
 readme = "README.md"
 license = {text = "MIT"}

@@ -1,4 +1,4 @@
-"""Unit & subprocess MCP integration tests for `axyndra_opt.rag` (`v0.3.0`)."""
+"""Unit & subprocess MCP integration tests for `axyndra_opt.rag` (`v0.3.1`)."""
 
 from __future__ import annotations
 
@@ -237,6 +237,18 @@ class TestRagContextPacking(unittest.TestCase):
         self.assertFalse(res.metadata["anisotropy_debiasing"])
         self.assertTrue(res.verification.valid)
         self.assertLessEqual(res.total_tokens, 1000)
+
+    def test_9_affine_score_scale_invariance(self) -> None:
+        """Verifies universal T = 0.5 * std(scores) produces identical selections under affine rescaling."""
+        chunks = self._make_multihop_corpus(n_chunks=36, n_topics=6, seed=21)
+        base_scores = np.array([c["score"] for c in chunks], dtype=np.float64)
+        # Simulate compressed E5-like cosine scores (0.4x width + 0.5 shift) and BM25-like scores (25x + 10)
+        res_base = pack_rag_context(chunks, scores=base_scores, token_budget=900, diversity_weight=0.5)
+        res_e5 = pack_rag_context(chunks, scores=0.4 * base_scores + 0.5, token_budget=900, diversity_weight=0.5)
+        res_bm25 = pack_rag_context(chunks, scores=25.0 * base_scores + 10.0, token_budget=900, diversity_weight=0.5)
+        self.assertEqual(res_base.selected_indices, res_e5.selected_indices)
+        self.assertEqual(res_base.selected_indices, res_bm25.selected_indices)
+        self.assertTrue(res_e5.verification.valid and res_e5.metadata["proven_optimal"])
 
 
 if __name__ == "__main__":
