@@ -34,7 +34,7 @@ from .rag import pack_rag_context
 
 SERVER_INFO = {
     "name": "axyndra-opt-mcp",
-    "version": "0.2.0",
+    "version": "0.3.0",
 }
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -146,9 +146,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "pack_rag_context",
         "description": (
-            "Select an optimal, diverse, token-budgeted subset of retrieved RAG chunks "
-            "(maximizing relevance minus pairwise cosine redundancy subject to exact token_budget) "
-            "using Spectral-Factor-LP + GPU/CPU exact polish with independent verification."
+            "Select a proven-optimal, diverse, token-budgeted subset of retrieved RAG chunks "
+            "using anisotropy-debiased exact sparse QKP via HiGHS MILP (default, ~6-16 ms/query on CPU, "
+            "validated on N=800 held-out HotpotQA + Qwen3-4B) or raw low-rank GPU/CPU QKP, with exact verification."
         ),
         "inputSchema": {
             "type": "object",
@@ -169,7 +169,8 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "Retrieved candidate chunks (embeddings & tokens optional; zero-dep fallbacks built in).",
                 },
                 "token_budget": {"type": "integer", "description": "Hard maximum token budget for packed context."},
-                "diversity_weight": {"type": "number", "default": 0.5, "description": "Redundancy penalty lambda >= 0."},
+                "diversity_weight": {"type": "number", "default": 0.5, "description": "Redundancy penalty weight >= 0."},
+                "anisotropy_debiasing": {"type": "boolean", "default": True, "description": "Strip transformer cone-anisotropy floor and solve exact sparse QKP via HiGHS MILP."},
                 "min_chunks": {"type": "integer"},
                 "max_chunks": {"type": "integer"},
                 "preserve_order": {"type": "string", "enum": ["relevance", "original"], "default": "relevance"},
@@ -254,6 +255,7 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             args["chunks"],
             token_budget=int(args["token_budget"]),
             diversity_weight=float(args.get("diversity_weight", 0.5)),
+            anisotropy_debiasing=bool(args.get("anisotropy_debiasing", True)),
             min_chunks=None if "min_chunks" not in args else int(args["min_chunks"]),
             max_chunks=None if "max_chunks" not in args else int(args["max_chunks"]),
             preserve_order=str(args.get("preserve_order", "relevance")),

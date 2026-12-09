@@ -1,4 +1,4 @@
-"""Unit & subprocess MCP integration tests for `axyndra_opt.rag` (`v0.2.0`)."""
+"""Unit & subprocess MCP integration tests for `axyndra_opt.rag` (`v0.3.0`)."""
 
 from __future__ import annotations
 
@@ -166,10 +166,77 @@ class TestRagContextPacking(unittest.TestCase):
             self.assertIn("pack_rag_context", tool_names)
             payload = json.loads(lines[2]["result"]["content"][0]["text"])
             self.assertTrue(payload["verification"]["valid"])
+            self.assertTrue(payload["metadata"]["anisotropy_debiasing"])
+            self.assertTrue(payload["metadata"]["proven_optimal"])
             self.assertLessEqual(payload["total_tokens"], 700)
             self.assertGreaterEqual(payload["n_selected"], 3)
         finally:
             proc.wait(timeout=15)
+
+    def test_6_anisotropic_cone_no_budget_starvation(self) -> None:
+        """Simulates real transformer embedding cone anisotropy (diff_cos ~ 0.58, same_cos ~ 0.85)."""
+        rng = np.random.default_rng(123)
+        cone_axis = np.zeros(32, dtype=np.float64)
+        cone_axis[0] = 1.0
+        n_topics = 8
+        topic_dirs = rng.normal(size=(n_topics, 32))
+        topic_dirs[:, 0] = 0.0
+        topic_dirs /= np.linalg.norm(topic_dirs, axis=1, keepdims=True)
+        # Blend with shared cone axis so unrelated topics have cos ~ 0.58 (like BGE/OpenAI)
+        centers = np.sqrt(0.58) * cone_axis[None, :] + np.sqrt(0.42) * topic_dirs
+
+        chunks = []
+        for i in range(40):
+            topic = 0 if i < 16 else (1 + (i % (n_topics - 1)))
+            emb = centers[topic] + 0.08 * rng.normal(size=32)
+            emb /= np.linalg.norm(emb)
+            score = (0.78 - 0.005 * i) if topic == 0 else (0.72 - 0.004 * (i % 6))
+            chunks.append({
+                "id": f"cone_{i}_t{topic}",
+                "text": f"Anisotropic passage {i} from topic {topic}.",
+                "score": float(score),
+                "tokens": int(rng.integers(55, 85)),
+                "embedding": emb.tolist(),
+                "topic": topic,
+            })
+
+        # Under generous budget B=900, debiased exact QKP fills >90% with proven optimality,
+        # whereas legacy raw cosine QP starves the window due to the 0.58 cone floor.
+        res_deb = pack_rag_context(chunks, token_budget=900, diversity_weight=0.5, anisotropy_debiasing=True)
+        res_raw = pack_rag_context(chunks, token_budget=900, diversity_weight=0.5, anisotropy_debiasing=False, device="cpu")
+        self.assertEqual(res_deb.engine, "debiased_qkp_exact_milp")
+        self.assertTrue(res_deb.verification.valid)
+        self.assertTrue(res_deb.verification.exact_match)
+        self.assertTrue(res_deb.metadata["proven_optimal"])
+        self.assertGreater(res_deb.token_utilization, 0.90)
+        self.assertGreater(res_deb.token_utilization, res_raw.token_utilization + 0.25)
+
+    def test_7_bm25_scale_and_cardinality_bounds(self) -> None:
+        """Verifies scale-adaptive temperature on BM25 scores and exact cardinality constraints."""
+        chunks = self._make_multihop_corpus(n_chunks=32, n_topics=6, seed=7)
+        bm25_scores = [28.0 - 0.5 * i for i in range(len(chunks))]
+        res = pack_rag_context(
+            chunks,
+            scores=bm25_scores,
+            token_budget=1000,
+            min_chunks=3,
+            max_chunks=4,
+            diversity_weight=0.5,
+            anisotropy_debiasing=True,
+        )
+        self.assertTrue(res.verification.valid)
+        self.assertTrue(res.verification.exact_match)
+        self.assertTrue(res.metadata["proven_optimal"])
+        self.assertGreaterEqual(len(res.selected_indices), 3)
+        self.assertLessEqual(len(res.selected_indices), 4)
+        self.assertLessEqual(res.total_tokens, 1000)
+
+    def test_8_legacy_raw_qp_path_preserved(self) -> None:
+        chunks = self._make_multihop_corpus(n_chunks=40, n_topics=6, seed=11)
+        res = pack_rag_context(chunks, token_budget=1000, diversity_weight=0.5, anisotropy_debiasing=False, device="cpu")
+        self.assertFalse(res.metadata["anisotropy_debiasing"])
+        self.assertTrue(res.verification.valid)
+        self.assertLessEqual(res.total_tokens, 1000)
 
 
 if __name__ == "__main__":

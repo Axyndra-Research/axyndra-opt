@@ -1,4 +1,4 @@
-# `axyndra-opt` (`v0.2.0`) + `axyndra-opt-mcp`
+# `axyndra-opt` (`v0.3.0`) + `axyndra-opt-mcp`
 
 **Structure-First GPU+Exact Hybrid Combinatorial Optimization** (MIT License — [Axyndra Research](https://axyndra-research.org/)).
 
@@ -11,7 +11,7 @@ Zero C++ build toolchain required: CUDA kernels compile at runtime via NVRTC, pa
 | Entrypoint | Core Engine | Structural Sweet Spot | Honest Failure / Self-Gate Boundary |
 |---|---|---|---|
 | `solve_ising` / `solve_qubo` | Native CUDA `4L-RG-v2` + `CorrCore`/`CorrTunnel` + `AEGSelfGate` | Sparse 2D/3D spin glasses, modular graphs, non-geometric expanders, parity glasses (scales to `4.19M` spins) | Dense SK-like graphs (`AEG` disables coarsening -> pure GPU PT) |
-| `pack_rag_context` / `solve_low_rank_qp` / `solve_portfolio` | Auto-Rank `Spectral-Factor-LP` + 5 Warp Exact-`int64` CUDA Kernels + Chain-DP + Exact CPU Fallback | Drop-in diversity-constrained RAG context packing (dicts, LangChain, LlamaIndex, OpenAI messages — CUDA or CPU) & multi-period portfolios (`rank << N`) | Dense full-rank PSD bowls (e.g., real `Qwen3.5 BF16` quantization Hessians `Q06-E004B`, `0/192`) -> **auto-routed to fast `O(N)` coordinate descent** |
+| `pack_rag_context` / `solve_low_rank_qp` / `solve_portfolio` | **Anisotropy-Debiased Exact Sparse QKP (HiGHS MILP, `~6–16 ms`, `100%` proven optimal)** + Auto-Rank `Spectral-Factor-LP` + 5 Warp Exact-`int64` CUDA Kernels + Exact CPU Fallback | Drop-in RAG context packing for real anisotropic transformer embeddings (BGE/OpenAI/Cohere; dicts, LangChain, LlamaIndex, OpenAI messages — CPU or CUDA) & multi-period portfolios (`rank << N`) | Loose non-binding RAG budgets (`B >= 900`, converges with Greedy/MMR); dense full-rank PSD bowls (`Q06-E004B`, `0/192`) -> **auto-routed to fast `O(N)` coordinate descent** |
 | `solve_network_qap` | Warp-Native Primal-Dual GPU PT + QAP Vertex-Swap + Exact HiGHS LP/MILP | Directed 2-in/2-out min-congestion network topology & QAP design (`4 <= N <= 24`, up to `1.36M` digraphs/s) | `network24` (`+0.27%` above BKV); exact integral MILP scaling beyond `N = 24` |
 | `solve_steiner_packing` | Single-Launch Block-Sync CUDA Exact Dreyfus-Wagner + Exact Red-Sea Plateau Parting + Sub-Cluster Ruin-and-Recreate + Global MILP | Node-disjoint Steiner tree packing on 3D VLSI grids (`t <= 6` terminals/net, up to `50,000` nodes) | Non-unit arbitrary edge weights require weighted spanning-tree extraction; 15/190 congested switchboxes trail 600–5,437 s PRs by `+1..+2` |
 
@@ -49,9 +49,17 @@ Verified `axyndra-opt bench` output on a single NVIDIA RTX 4090 (`23.35 s` total
 ALL 5/5 BENCHMARKS PASSED INDEPENDENT EXACT VERIFICATION in 23.35s.
 ```
 
-### Drop-In RAG Context-Window Packing (`v0.2.0`, CUDA or CPU)
+### Drop-In Proven-Optimal RAG Context-Window Packing (`v0.3.0`, CPU or CUDA)
 
-Accepts plain dicts, LangChain `Document` objects, LlamaIndex `NodeWithScore` objects, or raw strings — automatically using CUDA GPU when available and clean exact CPU fallback otherwise:
+**New in `v0.3.0` (`anisotropy_debiasing=True` default):** Real transformer embeddings (`BGE`, `OpenAI`, `Cohere`, `E5`) live in a narrow cone where unrelated passages still have cosine similarity `~0.55–0.60`. Naive pairwise cosine QPs starve large token windows (`22.6%` utilization at `B=900` on HotpotQA). `v0.3.0` automatically strips the empirical off-diagonal cone floor ($\tau = \mu_{\text{off}} + 1.2\sigma_{\text{off}}$), applies length-calibrated excess relevance, and solves the resulting sparse Binary Quadratic Knapsack Problem to **100% proven global optimality** via HiGHS MILP in **`6–16 ms/query` on CPU** (no GPU required; large `N > 120` pools automatically dispatch to GPU/CPU `Spectral-Factor-LP`).
+
+**Verified on `N = 800` untouched held-out HotpotQA multi-hop questions (`BAAI/bge-small-en-v1.5` + `tiktoken` + deterministic `Qwen/Qwen3-4B`, constrained budgets `B ∈ {220, 380}`, zero dev leakage):**
+- Beats **Greedy Top-$k$**: `+7.0–8.0 pp` Both-Titles (`p <= 1.2e-9`), **`+2.19 pp` EM (`p = 0.0115`)**, **`+2.56 pp` Token F1 (`p = 0.00110`)**.
+- Beats **strongest dev-calibrated `MMR` ($\lambda=0.70$)**: `+3.6–3.9 pp` Both-Titles (`p <= 0.006`), **`+2.06 pp` EM (`p = 0.0096`)**, **`+2.12 pp` Token F1 (`p = 0.0135`)** (`+3.1–3.9 pp` F1 on hard `bridge` multi-hop queries).
+- Rescues **raw cosine QP (`v0.2.0`)**: **`+8.88 pp` EM (`p = 2.0e-12`)**, **`+8.81 pp` Token F1 (`p = 1.6e-11`)** (`+18.66 pp` F1 at `B = 900`).
+- Honest boundary: at loose non-binding budgets (`B = 900`), `debiased_qkp_exact`, `Greedy`, and `MMR` all converge near the retrieval ceiling (`70.1%` vs `69.6%–70.5%` F1).
+
+Accepts plain dicts, LangChain `Document` objects, LlamaIndex `NodeWithScore` objects, or raw strings:
 
 ```python
 from axyndra_opt import pack_rag_context
@@ -59,15 +67,15 @@ from axyndra_opt import pack_rag_context
 # Works with dicts, LangChain Documents, or LlamaIndex NodeWithScore objects
 packed = pack_rag_context(
     retrieved_chunks,          # [{"id": ..., "text": ..., "score": ..., "tokens": ..., "embedding": ...}]
-    token_budget=4000,
-    diversity_weight=0.5,      # 0.0 -> exact HiGHS MILP knapsack (proven optimal)
+    token_budget=380,
+    diversity_weight=0.5,      # default: HotpotQA N=800 validated weight (anisotropy_debiasing=True)
 )
-assert packed.verification.valid
+assert packed.verification.valid and packed.metadata["proven_optimal"]
 messages = packed.to_openai_messages("Synthesize all evidence across subtopics.")
-print(packed.engine, f"{packed.total_tokens}/{packed.token_budget} toks", f"{packed.wall_s:.3f}s")
+print(packed.engine, f"{packed.total_tokens}/{packed.token_budget} toks", f"{packed.wall_s*1e3:.1f}ms")
 ```
 
-Also exposed natively as the 6th tool (`pack_rag_context`) in `axyndra-opt-mcp` over stdio JSON-RPC 2.0.
+Also exposed natively as the 6th tool (`pack_rag_context`) in `axyndra-opt-mcp` over stdio JSON-RPC 2.0 (`anisotropy_debiasing=true` by default).
 
 ### Low-Level Python API Example (`solve_low_rank_qp`)
 
