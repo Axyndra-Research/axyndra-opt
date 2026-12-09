@@ -52,7 +52,7 @@ class TestAxyndraOptMcpIntegration(unittest.TestCase):
             names = {t["name"] for t in tl_r["result"]["tools"]}
             self.assertEqual(
                 names,
-                {"detect_structure", "solve_low_rank_qp", "solve_ising_qubo", "solve_network_qap", "solve_steiner_packing"},
+                {"detect_structure", "solve_low_rank_qp", "solve_ising_qubo", "solve_network_qap", "solve_steiner_packing", "pack_rag_context"},
             )
 
             # 2. Sub-second verified low-rank allocation / RAG packing solve

@@ -30,10 +30,11 @@ from .api import (
     solve_qubo,
     solve_steiner_packing,
 )
+from .rag import pack_rag_context
 
 SERVER_INFO = {
     "name": "axyndra-opt-mcp",
-    "version": "0.1.2",
+    "version": "0.2.0",
 }
 
 PROTOCOL_VERSION = "2024-11-05"
@@ -142,6 +143,41 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["edges", "nets"],
         },
     },
+    {
+        "name": "pack_rag_context",
+        "description": (
+            "Select an optimal, diverse, token-budgeted subset of retrieved RAG chunks "
+            "(maximizing relevance minus pairwise cosine redundancy subject to exact token_budget) "
+            "using Spectral-Factor-LP + GPU/CPU exact polish with independent verification."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "chunks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "text": {"type": "string"},
+                            "score": {"type": "number"},
+                            "tokens": {"type": "integer"},
+                            "embedding": {"type": "array", "items": {"type": "number"}},
+                        },
+                        "required": ["text"],
+                    },
+                    "description": "Retrieved candidate chunks (embeddings & tokens optional; zero-dep fallbacks built in).",
+                },
+                "token_budget": {"type": "integer", "description": "Hard maximum token budget for packed context."},
+                "diversity_weight": {"type": "number", "default": 0.5, "description": "Redundancy penalty lambda >= 0."},
+                "min_chunks": {"type": "integer"},
+                "max_chunks": {"type": "integer"},
+                "preserve_order": {"type": "string", "enum": ["relevance", "original"], "default": "relevance"},
+                "seed": {"type": "integer", "default": 2026},
+            },
+            "required": ["chunks", "token_budget"],
+        },
+    },
 ]
 
 
@@ -212,6 +248,18 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         out = res.to_summary_dict()
         out["solution"] = {str(k): [[int(u), int(v)] for u, v in es] for k, es in res.solution.items()}
         return out
+
+    if name == "pack_rag_context":
+        res = pack_rag_context(
+            args["chunks"],
+            token_budget=int(args["token_budget"]),
+            diversity_weight=float(args.get("diversity_weight", 0.5)),
+            min_chunks=None if "min_chunks" not in args else int(args["min_chunks"]),
+            max_chunks=None if "max_chunks" not in args else int(args["max_chunks"]),
+            preserve_order=str(args.get("preserve_order", "relevance")),
+            seed=int(args.get("seed", 2026)),
+        )
+        return res.to_dict()
 
     raise ValueError(f"Unknown tool: {name}")
 

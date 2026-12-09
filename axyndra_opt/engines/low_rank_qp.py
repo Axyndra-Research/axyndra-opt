@@ -27,7 +27,11 @@ from typing import Any
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 from scipy.sparse import csc_matrix
-import torch
+
+try:
+    import torch
+except ImportError:  # pragma: no cover
+    torch = None  # type: ignore[assignment]
 
 
 def _eval_qp(Q: np.ndarray, c: np.ndarray, x: np.ndarray) -> float:
@@ -542,7 +546,7 @@ def solve_low_rank_qp_core(
         cand_list.append(_repair_feasible(xr, c, lb_a, ub_a, w_a, budget, min_sum, max_sum))
 
     X_pool = np.unique(np.stack(cand_list[:n_candidates], axis=0), axis=0)
-    use_gpu = torch.cuda.is_available() and device.startswith("cuda")
+    use_gpu = (torch is not None) and torch.cuda.is_available() and device.startswith("cuda")
     if use_gpu:
         best_x, best_e, gpu_s = _gpu_batch_polish_qp(
             Q, c, X_pool, lb_a, ub_a, w_a, budget, min_sum, max_sum, torch.device(device)
@@ -550,7 +554,7 @@ def solve_low_rank_qp_core(
     else:
         gpu_s = 0.0
         best_x, best_e = None, float("inf")
-        for row in X_pool[:32]:
+        for row in X_pool[:64]:
             xp, ep = _fast_coordinate_descent_qp(Q, c, row, lb_a, ub_a, w_a, budget, min_sum, max_sum)
             if ep < best_e:
                 best_e, best_x = ep, xp

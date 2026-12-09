@@ -4,15 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "axyndra-opt"
-version = "0.1.2"
-description = "Structure-first GPU+Exact hybrid combinatorial optimization (NVRTC CUDA + HiGHS/CP-SAT + exact verification + local MCP server)"
+version = "0.2.0"
+description = "Structure-first GPU+Exact hybrid combinatorial optimization + drop-in RAG context packing (NVRTC CUDA + HiGHS + exact verification + local MCP server)"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
 authors = [
     {name = "Christopher Aleman", email = "chris@axyndra-research.org"},
 ]
-keywords = ["optimization", "cuda", "gpu", "ising", "qubo", "portfolio", "qap", "steiner", "mcp"]
+keywords = ["optimization", "cuda", "gpu", "ising", "qubo", "portfolio", "qap", "steiner", "rag", "llm", "mcp"]
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.12",

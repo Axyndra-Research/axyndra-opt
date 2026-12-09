@@ -1,4 +1,4 @@
-# `axyndra-opt` (`v0.1.2`) + `axyndra-opt-mcp`
+# `axyndra-opt` (`v0.2.0`) + `axyndra-opt-mcp`
 
 **Structure-First GPU+Exact Hybrid Combinatorial Optimization** (MIT License — [Axyndra Research](https://axyndra-research.org/)).
 
@@ -11,7 +11,7 @@ Zero C++ build toolchain required: CUDA kernels compile at runtime via NVRTC, pa
 | Entrypoint | Core Engine | Structural Sweet Spot | Honest Failure / Self-Gate Boundary |
 |---|---|---|---|
 | `solve_ising` / `solve_qubo` | Native CUDA `4L-RG-v2` + `CorrCore`/`CorrTunnel` + `AEGSelfGate` | Sparse 2D/3D spin glasses, modular graphs, non-geometric expanders, parity glasses (scales to `4.19M` spins) | Dense SK-like graphs (`AEG` disables coarsening -> pure GPU PT) |
-| `solve_low_rank_qp` / `solve_portfolio` | Auto-Rank `Spectral-Factor-LP` + 5 Warp Exact-`int64` CUDA Kernels + Chain-DP (`Portfolio v2`) | Low-rank dense QPs (`rank << N`: multi-period covariance portfolios, diversity-constrained RAG/context packing) | Dense full-rank PSD bowls (e.g., real `Qwen3.5 BF16` quantization Hessians `Q06-E004B`, `0/192`) -> **auto-routed to fast `O(N)` coordinate descent** |
+| `pack_rag_context` / `solve_low_rank_qp` / `solve_portfolio` | Auto-Rank `Spectral-Factor-LP` + 5 Warp Exact-`int64` CUDA Kernels + Chain-DP + Exact CPU Fallback | Drop-in diversity-constrained RAG context packing (dicts, LangChain, LlamaIndex, OpenAI messages — CUDA or CPU) & multi-period portfolios (`rank << N`) | Dense full-rank PSD bowls (e.g., real `Qwen3.5 BF16` quantization Hessians `Q06-E004B`, `0/192`) -> **auto-routed to fast `O(N)` coordinate descent** |
 | `solve_network_qap` | Warp-Native Primal-Dual GPU PT + QAP Vertex-Swap + Exact HiGHS LP/MILP | Directed 2-in/2-out min-congestion network topology & QAP design (`4 <= N <= 24`, up to `1.36M` digraphs/s) | `network24` (`+0.27%` above BKV); exact integral MILP scaling beyond `N = 24` |
 | `solve_steiner_packing` | Single-Launch Block-Sync CUDA Exact Dreyfus-Wagner + Exact Red-Sea Plateau Parting + Sub-Cluster Ruin-and-Recreate + Global MILP | Node-disjoint Steiner tree packing on 3D VLSI grids (`t <= 6` terminals/net, up to `50,000` nodes) | Non-unit arbitrary edge weights require weighted spanning-tree extraction; 15/190 congested switchboxes trail 600–5,437 s PRs by `+1..+2` |
 
@@ -49,7 +49,27 @@ Verified `axyndra-opt bench` output on a single NVIDIA RTX 4090 (`23.35 s` total
 ALL 5/5 BENCHMARKS PASSED INDEPENDENT EXACT VERIFICATION in 23.35s.
 ```
 
-### Python API Example (Diversity-Constrained RAG / Context Packing)
+### Drop-In RAG Context-Window Packing (`v0.2.0`, CUDA or CPU)
+
+Accepts plain dicts, LangChain `Document` objects, LlamaIndex `NodeWithScore` objects, or raw strings — automatically using CUDA GPU when available and clean exact CPU fallback otherwise:
+
+```python
+from axyndra_opt import pack_rag_context
+
+# Works with dicts, LangChain Documents, or LlamaIndex NodeWithScore objects
+packed = pack_rag_context(
+    retrieved_chunks,          # [{"id": ..., "text": ..., "score": ..., "tokens": ..., "embedding": ...}]
+    token_budget=4000,
+    diversity_weight=0.5,      # 0.0 -> exact HiGHS MILP knapsack (proven optimal)
+)
+assert packed.verification.valid
+messages = packed.to_openai_messages("Synthesize all evidence across subtopics.")
+print(packed.engine, f"{packed.total_tokens}/{packed.token_budget} toks", f"{packed.wall_s:.3f}s")
+```
+
+Also exposed natively as the 6th tool (`pack_rag_context`) in `axyndra-opt-mcp` over stdio JSON-RPC 2.0.
+
+### Low-Level Python API Example (`solve_low_rank_qp`)
 
 ```python
 import numpy as np

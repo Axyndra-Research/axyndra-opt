@@ -1,6 +1,7 @@
-"""`axyndra-opt` (`v0.1.2`) — Structure-First GPU+Exact Hybrid Combinatorial Optimization.
+"""`axyndra-opt` (`v0.2.0`) — Structure-First GPU+Exact Hybrid Combinatorial Optimization.
 
-MIT License. Zero C++ build toolchain required (runtime NVRTC CUDA JIT + HiGHS/CP-SAT + exact verification).
+MIT License. Zero C++ build toolchain required (runtime NVRTC CUDA JIT + HiGHS/CP-SAT + exact verification
++ drop-in diversity-constrained RAG context-window packing + zero-dependency MCP server).
 """
 
 from .api import (
@@ -12,16 +13,20 @@ from .api import (
     solve_qubo,
     solve_steiner_packing,
 )
+from .rag import RagPackResult, estimate_tokens, pack_rag_context
 from .types import SolveResult, StructureProfile, VerificationReport
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
+    "RagPackResult",
     "SolveResult",
     "StructureProfile",
     "VerificationReport",
     "detect_structure",
+    "estimate_tokens",
+    "pack_rag_context",
     "solve_ising",
     "solve_qubo",
     "solve_low_rank_qp",
