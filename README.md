@@ -116,7 +116,7 @@ python -m pip install -e .
 python examples/rag_context_packing_bench.py
 ```
 
-The script writes `rag_context_packing_results.json` in the current directory. It compares three candidate pool sizes across ten seeds each, then checks five full-rank controls. Axyndra reported 24 wins, five ties and one loss on the objective against maximal marginal relevance (MMR) with local search. This study uses generated retrieval pools. It measures selection quality separately from question answering.
+The script writes `rag_context_packing_results.json` in the current directory. It calls `solve_low_rank_qp` directly and compares three candidate pool sizes across ten seeds each, then checks five full-rank controls. Axyndra reported 24 wins, five ties and one loss on the objective against maximal marginal relevance (MMR) with local search. This study uses generated retrieval pools. It measures selection quality separately from question answering.
 
 ### Reported question-answering results
 
