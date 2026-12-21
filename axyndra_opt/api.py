@@ -18,6 +18,7 @@ import numpy as np
 import torch
 
 from .engines.ising_rg.aeg import run_aeg_dsb_gpu, run_aeg_pt_icm_gpu
+from .engines.ising_rg.corr_tunnel import run_corr_tunnel_dsb_gpu, run_corr_tunnel_pt_icm_gpu
 from .engines.ising_rg.graph import SparseIsingGraph
 from .engines.ising_rg.native_cuda import NativeCudaKernels
 from .engines.low_rank_qp import solve_low_rank_qp_core
@@ -35,7 +36,7 @@ from .engines.steiner_packing import (
     hunt_steiner_gpu_exact,
     load_steiner_problem,
 )
-from .structure import detect_quadratic_structure
+from .structure import detect_quadratic_structure, recommend_sparse_ising_engine
 from .types import SolveResult, StructureProfile, VerificationReport
 from .verifiers import (
     verify_ising_solution,
@@ -88,7 +89,7 @@ def solve_ising(
     *,
     h: np.ndarray | None = None,
     budget_s: float = 1.5,
-    solver: str = "auto",        # "auto" | "dsb_rg" | "pt_icm_rg" | "pt_icm_pure"
+    solver: str = "auto",        # "auto" | "corrtunnel_pt" | "corrtunnel_dsb" | "pure_adapt_pt" | "dsb_rg" | "pt_icm_rg" | "pt_icm_pure"
     use_aeg: bool = True,
     seed: int = 2026,
     device: str = "cuda:0",
@@ -105,13 +106,12 @@ def solve_ising(
     avg_deg = float(2 * len(edges)) / max(1, n_vars)
     is_dense = density >= 0.25 and n_vars >= 32
     chosen = solver
+    route_notes = ""
+    route_feats: dict[str, float] = {}
     if chosen == "auto":
-        if is_dense:
-            chosen = "pt_icm_pure"
-        elif n_vars >= 16384:
-            chosen = "dsb_rg"
-        else:
-            chosen = "pt_icm_rg"
+        chosen, route_feats, route_notes = recommend_sparse_ising_engine(n_vars, edges)
+    else:
+        route_notes = f"Explicit solver override: {chosen}."
 
     struct = StructureProfile(
         problem_class="ising_qubo",
@@ -120,17 +120,32 @@ def solve_ising(
         avg_degree=round(avg_deg, 2),
         recommended_engine=chosen,
         gate_warning="dense_sk_like_rg_disabled" if is_dense else None,
-        notes=(
-            "Dense spin glass: AEG disables coarsening and runs pure GPU PT+ICM."
-            if is_dense
-            else "Sparse Ising graph: running native CUDA solver with GPU-4L-RG-v2 + AEG."
-        ),
+        notes=route_notes,
     )
 
     graph = SparseIsingGraph.from_undirected_edges(n_vars, u_arr, v_arr, w_arr, h=h_arr)
     dev = torch.device(device)
     k_cuda = _get_ising_kernels(device)
-    if chosen == "dsb_rg":
+    if chosen == "corrtunnel_dsb":
+        out = run_corr_tunnel_dsb_gpu(
+            k_cuda, graph, dev, budget_s=budget_s, seed=seed,
+            gate_enabled=use_aeg, use_hub_bridges=True, use_frust_tunnel=True,
+            return_best_spin=True,
+        )
+    elif chosen == "corrtunnel_pt":
+        out = run_corr_tunnel_pt_icm_gpu(
+            k_cuda, graph, dev, budget_s=budget_s, seed=seed,
+            gate_enabled=use_aeg, use_hub_bridges=True, use_frust_tunnel=True,
+            return_best_spin=True,
+        )
+    elif chosen == "pure_adapt_pt":
+        from .engines.ising_rg.adaptive_pt import run_adaptive_pt_icm
+        out = run_adaptive_pt_icm(
+            k_cuda, graph, dev, budget_s=budget_s, seed=seed,
+            adaptive_beta=True, use_4lrg=False,
+            final_polish_passes=200, return_best_spin=True,
+        )
+    elif chosen == "dsb_rg":
         out = run_aeg_dsb_gpu(
             k_cuda, graph, dev, budget_s=budget_s, seed=seed,
             gate_enabled=use_aeg, return_best_spin=True,
@@ -164,6 +179,7 @@ def solve_ising(
         metadata={
             "gate_disabled": bool(out.get("gate_disabled", False)),
             "rg_calls": int(out.get("rg_calls", 0)),
+            "route_features": route_feats,
         },
     )
 

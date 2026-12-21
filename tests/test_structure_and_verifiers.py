@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 import numpy as np
 
-from axyndra_opt import detect_structure, solve_low_rank_qp
+from axyndra_opt import detect_structure, recommend_sparse_ising_engine, solve_low_rank_qp
 from axyndra_opt.verifiers import (
     verify_ising_solution,
     verify_low_rank_qp_solution,
@@ -41,7 +41,37 @@ class TestStructureAndVerifiers(unittest.TestCase):
         self.assertEqual(p_psd.recommended_engine, "fast_coordinate_descent")
         self.assertEqual(p_psd.gate_warning, "dense_full_rank_psd")
 
-        # 4. Zero quadratic -> exact_milp
+        # 5. Sparse Q10-E001 topology auto-router checks
+        # 5a. 2D grid (16x16=256, avg_deg=4, localized) -> corrtunnel_pt
+        e_2d = []
+        for y in range(16):
+            for x in range(16):
+                i = y * 16 + x
+                e_2d.append((i, y * 16 + ((x + 1) % 16), 1.0))
+                e_2d.append((i, ((y + 1) % 16) * 16 + x, -1.0))
+        eng_2d, feats_2d, _ = recommend_sparse_ising_engine(256, e_2d)
+        self.assertEqual(eng_2d, "corrtunnel_pt")
+        self.assertAlmostEqual(feats_2d["avg_degree"], 4.0, places=2)
+
+        # 5b. Dense random graph -> corrtunnel_dsb
+        e_dense = [(i, j, float(rng.normal())) for i in range(60) for j in range(i + 1, 60) if rng.random() < 0.5]
+        eng_d, _, _ = recommend_sparse_ising_engine(60, e_dense)
+        self.assertEqual(eng_d, "corrtunnel_dsb")
+
+        # 5c. Hub-heavy star/scale-free graph -> corrtunnel_pt
+        e_hub = [(0, j, 1.0) for j in range(1, 200)] + [(j, j + 1, -1.0) for j in range(1, 199)]
+        eng_h, feats_h, _ = recommend_sparse_ising_engine(200, e_hub)
+        self.assertEqual(eng_h, "corrtunnel_pt")
+        self.assertGreater(feats_h["hub_ratio"], 3.5)
+
+        # 5d. Random non-local 4-regular expander -> pure_adapt_pt
+        stubs = np.repeat(np.arange(400), 4)
+        rng.shuffle(stubs)
+        e_exp = [(int(stubs[i]), int(stubs[i + 1]), 1.0) for i in range(0, len(stubs), 2) if stubs[i] != stubs[i + 1]]
+        eng_e, _, _ = recommend_sparse_ising_engine(400, e_exp)
+        self.assertEqual(eng_e, "pure_adapt_pt")
+
+        # 6. Zero quadratic -> exact_milp
         p_lin = detect_structure(np.zeros((32, 32)))
         self.assertEqual(p_lin.recommended_engine, "exact_milp")
         self.assertEqual(p_lin.numerical_rank, 0)

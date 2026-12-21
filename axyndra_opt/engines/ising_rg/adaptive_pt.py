@@ -162,8 +162,8 @@ def run_native_cuda_pt_icm_unified(
     rng = np.random.default_rng(seed)
     gen = torch.Generator(device=device).manual_seed(seed)
 
-    if rg_solver is None:
-        rg_solver = rg_mdr_solve_recursive
+    if use_4lrg and rg_solver is None:
+        raise ValueError("rg_solver must be provided when use_4lrg=True")
 
     torch.cuda.reset_peak_memory_stats(device)
     torch.cuda.synchronize(device)
